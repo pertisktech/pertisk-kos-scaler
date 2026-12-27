@@ -80,9 +80,7 @@ fn bind_listen(addr: SocketAddr) -> Result<tokio::net::TcpListener> {
     };
     let socket = Socket::new(domain, Type::STREAM, Some(Protocol::TCP))
         .with_context(|| format!("create listener socket for {addr}"))?;
-    socket
-        .set_reuse_address(true)
-        .context("set SO_REUSEADDR")?;
+    socket.set_reuse_address(true).context("set SO_REUSEADDR")?;
     if addr.is_ipv6() {
         socket
             .set_only_v6(false)
