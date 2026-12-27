@@ -88,7 +88,7 @@ make release-helm VERSION=1.2.5
 ```
 
 Push a `X.Y.Z` tag to run the GitHub Release workflow (tests, multi-arch image,
-chart package, optional chart repo upload):
+chart package, chart repo upload, GitHub Release with the chart tarball):
 
 ```bash
 make create-tag TAG=1.2.5

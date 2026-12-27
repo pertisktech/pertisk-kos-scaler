@@ -108,22 +108,14 @@ jobs:
       - name: GitHub Release
         env:
           VERSION: ${{ steps.version.outputs.VERSION }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ env.IMAGE }}
+          HELM_CHART_REPO_URL: ${{ env.HELM_CHART_REPO_URL }}
         run: |
           set -euo pipefail
-          TGZ="helm/dist/pertisk-kos-scaler-${VERSION}.tgz"
-          test -f "$TGZ"
-          NOTES="pertisk-kos-scaler ${VERSION}
-
-          Image: \`${{ env.IMAGE }}:${VERSION}\`
-          Chart: \`pertisk-kos-scaler-${VERSION}.tgz\`
-          "
-          if command -v gh >/dev/null 2>&1; then
-            gh release create "v${VERSION}" "$TGZ" --title "v${VERSION}" --notes "$NOTES" || \
-              gh release upload "v${VERSION}" "$TGZ" --clobber
-          else
-            echo "gh CLI not found; chart remains at $TGZ"
-          fi
+          chmod +x build/ci-install-gh.sh build/ci-publish-release.sh
+          ./build/ci-publish-release.sh
 
       - name: Summary
         run: |
