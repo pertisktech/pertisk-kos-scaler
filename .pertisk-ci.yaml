@@ -1,0 +1,44 @@
+on:
+  push:
+    branches: [main, release/*]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: linux
+    timeout_minutes: 60
+    steps:
+      - name: cargo test
+        run: cargo test --bin pertisk-kos-scaler
+      - name: helm lint
+        run: helm lint helm/pertisk-kos-scaler
+
+  build-docker:
+    runs-on: docker
+    timeout_minutes: 120
+    steps:
+      - name: docker login
+        run: |
+          test -n "$CI_REGISTRY" || (echo "CI_REGISTRY is empty" && exit 1)
+          test -n "$CI_REGISTRY_USER" || (echo "CI_REGISTRY_USER is empty" && exit 1)
+          test -n "$CI_REGISTRY_PASSWORD" || (echo "CI_REGISTRY_PASSWORD is empty" && exit 1)
+          echo "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" -u "$CI_REGISTRY_USER" --password-stdin
+          if ! docker buildx inspect pertisk-kos-scaler >/dev/null 2>&1; then
+            docker buildx create --use --name pertisk-kos-scaler
+          fi
+          docker buildx use pertisk-kos-scaler
+          docker buildx inspect --bootstrap pertisk-kos-scaler
+
+      - name: build and push docker scaler
+        run: |
+          IMAGE_REPO="${SCALER_IMAGE_REPO:-${CI_REGISTRY_IMAGE:-${CI_REGISTRY}/${CI_PROJECT_PATH}}}"
+          IMAGE_TAG="${IMAGE_TAG:-v0.1.${{ secrets.CI_PIPELINE_IID }}}"
+          IMAGE_TAG="${IMAGE_TAG#v}"
+          make docker-push VERSION="$IMAGE_TAG" TAG="$IMAGE_TAG" IMAGE="$IMAGE_REPO"
+
+      - name: package helm chart
+        run: |
+          IMAGE_TAG="${IMAGE_TAG:-v0.1.${{ secrets.CI_PIPELINE_IID }}}"
+          IMAGE_TAG="${IMAGE_TAG#v}"
+          make package-helm VERSION="$IMAGE_TAG"

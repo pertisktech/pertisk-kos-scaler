@@ -1,0 +1,130 @@
+# Release on push tag X.Y.Z — multi-arch Docker image, Helm chart package,
+# optional chart-repo upload, and GitHub Release.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "*.*.*"
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+env:
+  CONTAINER_REGISTRY: ${{ vars.CONTAINER_REGISTRY || 'registry.tools.thaidevops.co' }}
+  IMAGE: ${{ vars.SCALER_IMAGE || 'registry.tools.thaidevops.co/pertisksoft/pertisk-kos-scaler' }}
+  HELM_CHART_REPO_URL: ${{ vars.HELM_CHART_REPO_URL || 'https://charts.tools.thaidevops.co' }}
+  PLATFORMS: linux/amd64,linux/arm64
+
+jobs:
+  test:
+    name: Test
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --bin pertisk-kos-scaler
+      - run: helm lint helm/pertisk-kos-scaler
+
+  docker:
+    name: Docker multi-arch image
+    needs: test
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get version from tag
+        id: version
+        run: |
+          VERSION="${GITHUB_REF#refs/tags/}"
+          VERSION="${VERSION#v}"
+          echo "VERSION=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Login to container registry
+        run: |
+          set -euo pipefail
+          USERNAME="${{ secrets.HARBOR_USERNAME }}"
+          PASSWORD="${{ secrets.HARBOR_PASSWORD }}"
+          test -n "$USERNAME" || { echo "::error::HARBOR_USERNAME secret is empty"; exit 1; }
+          test -n "$PASSWORD" || { echo "::error::HARBOR_PASSWORD secret is empty"; exit 1; }
+          echo "$PASSWORD" | docker login "${{ env.CONTAINER_REGISTRY }}" -u "$USERNAME" --password-stdin
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push image
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: make docker-push VERSION="$VERSION" TAG="$VERSION" IMAGE="${{ env.IMAGE }}" PLATFORMS="${{ env.PLATFORMS }}"
+
+      - name: Summary
+        run: |
+          echo "## Docker image" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`${{ env.IMAGE }}:${{ steps.version.outputs.VERSION }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`${{ env.IMAGE }}:v${{ steps.version.outputs.VERSION }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`${{ env.IMAGE }}:latest\`" >> "$GITHUB_STEP_SUMMARY"
+
+  helm:
+    name: Helm chart
+    needs: docker
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get version from tag
+        id: version
+        run: |
+          VERSION="${GITHUB_REF#refs/tags/}"
+          VERSION="${VERSION#v}"
+          echo "VERSION=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Package chart
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: make package-helm VERSION="$VERSION"
+
+      - name: Publish chart
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+          HELM_CHART_REPO_URL: ${{ env.HELM_CHART_REPO_URL }}
+          HELM_CHART_TOKEN: ${{ secrets.HELM_CHART_TOKEN }}
+          HELM_USER: ${{ secrets.HELM_USER }}
+          HELM_PASSWORD: ${{ secrets.HELM_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${HELM_CHART_TOKEN:-}" ] && { [ -z "${HELM_USER:-}" ] || [ -z "${HELM_PASSWORD:-}" ]; }; then
+            echo "Helm chart credentials unset; packaged chart only."
+            exit 0
+          fi
+          make release-helm VERSION="$VERSION"
+
+      - name: GitHub Release
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TGZ="helm/dist/pertisk-kos-scaler-${VERSION}.tgz"
+          test -f "$TGZ"
+          NOTES="pertisk-kos-scaler ${VERSION}
+
+          Image: \`${{ env.IMAGE }}:${VERSION}\`
+          Chart: \`pertisk-kos-scaler-${VERSION}.tgz\`
+          "
+          if command -v gh >/dev/null 2>&1; then
+            gh release create "v${VERSION}" "$TGZ" --title "v${VERSION}" --notes "$NOTES" || \
+              gh release upload "v${VERSION}" "$TGZ" --clobber
+          else
+            echo "gh CLI not found; chart remains at $TGZ"
+          fi
+
+      - name: Summary
+        run: |
+          echo "## Helm chart" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Chart:** pertisk-kos-scaler ${{ steps.version.outputs.VERSION }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Image:** \`${{ env.IMAGE }}:${{ steps.version.outputs.VERSION }}\`" >> "$GITHUB_STEP_SUMMARY"

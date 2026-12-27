@@ -102,9 +102,7 @@ impl MgmtClient {
     }
 
     pub async fn workers(&self) -> Result<Vec<Node>> {
-        let response = self
-            .send(|| self.client.get(self.nodes_url()))
-            .await?;
+        let response = self.send(|| self.client.get(self.nodes_url())).await?;
         let nodes: Vec<Node> = response
             .json()
             .await
@@ -168,10 +166,7 @@ impl MgmtClient {
         format!("{}/api/clusters/{}/nodes", self.endpoint, self.cluster_id)
     }
 
-    async fn send(
-        &self,
-        build: impl Fn() -> RequestBuilder,
-    ) -> Result<reqwest::Response> {
+    async fn send(&self, build: impl Fn() -> RequestBuilder) -> Result<reqwest::Response> {
         let response = self.dispatch(build()).await?;
         if response.status() != StatusCode::UNAUTHORIZED {
             return self.ensure_success(response).await;

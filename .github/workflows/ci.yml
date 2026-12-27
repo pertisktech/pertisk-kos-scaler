@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test and lint
+    runs-on: [self-hosted, linux]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --bin pertisk-kos-scaler -- -D warnings
+
+      - name: Unit tests
+        run: cargo test --bin pertisk-kos-scaler
+
+      - name: Helm lint
+        run: |
+          set -euo pipefail
+          if ! command -v helm >/dev/null 2>&1; then
+            echo "helm CLI not found" >&2
+            exit 1
+          fi
+          helm lint helm/pertisk-kos-scaler
+          helm template pertisk-kos-scaler helm/pertisk-kos-scaler \
+            --set mgmt.clusterId=ci \
+            --set mgmt.username=ci \
+            --set mgmt.password=ci >/dev/null

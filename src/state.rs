@@ -292,7 +292,8 @@ mod tests {
     use std::time::Duration;
 
     fn temp_file(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("pertisk-kos-scaler-state-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("pertisk-kos-scaler-state-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         dir.join(name)
     }

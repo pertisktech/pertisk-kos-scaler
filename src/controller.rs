@@ -3,9 +3,9 @@ use crate::{
     mgmt::{MgmtClient, Node as MgmtNode},
     state::{
         ClusterSnapshot, ConfigSnapshot, DRAIN_STARTED_ANNOTATION, DRAINING_ANNOTATION,
-        LEGACY_DRAIN_STARTED_ANNOTATION, LEGACY_DRAINING_ANNOTATION, DrainSnapshot, NodeSnapshot,
-        PendingPodSnapshot, PersistedState, ScaleDirection, ScaleEvent, ScaleResult, StatusSnapshot,
-        WorkerPoolSnapshot, cooldown_elapsed, drain_timed_out, parse_drain_started,
+        DrainSnapshot, LEGACY_DRAIN_STARTED_ANNOTATION, LEGACY_DRAINING_ANNOTATION, NodeSnapshot,
+        PendingPodSnapshot, PersistedState, ScaleDirection, ScaleEvent, ScaleResult,
+        StatusSnapshot, WorkerPoolSnapshot, cooldown_elapsed, drain_timed_out, parse_drain_started,
         should_record_deferred, state_file,
     },
 };
@@ -17,6 +17,7 @@ use kube::{
     api::{DeleteParams, EvictParams, ListParams, Patch, PatchParams},
 };
 use std::{
+    cmp::Reverse,
     collections::{HashMap, HashSet},
     path::PathBuf,
     sync::{
@@ -635,7 +636,7 @@ impl Autoscaler {
             pending_pods: load.pending,
             events: {
                 let mut events = state.events.clone();
-                events.sort_by(|left, right| right.time.cmp(&left.time));
+                events.sort_by_key(|left| Reverse(left.time));
                 events
             },
             config: ConfigSnapshot {

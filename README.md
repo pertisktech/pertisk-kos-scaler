@@ -64,31 +64,56 @@ The dashboard and probes listen on `0.0.0.0:8080` by default:
 - `GET /healthz` liveness
 - `GET /readyz` readiness after Kubernetes and management auth succeed
 
-## Publish image
+## Publish image and chart
 
 ```bash
 make help
-make build TAG=0.1.0
-make release TAG=0.1.0
+make docker VERSION=1.2.5
+make docker-push VERSION=1.2.5
+make package-helm VERSION=1.2.5
+make release VERSION=1.2.5
 ```
 
-`make build` loads a single-platform image locally (`linux/amd64` by default).
-`make release` pushes a multi-arch image, then packages the Helm chart:
+`make docker` loads a single-platform image locally. `make docker-push` publishes
+a multi-arch manifest (`linux/amd64` + `linux/arm64`) tagged with `VERSION`,
+`vVERSION`, and `latest`. `make release` pushes that image, then packages the
+Helm chart to `helm/dist/pertisk-kos-scaler-<VERSION>.tgz`.
+
+Upload the chart when `HELM_CHART_TOKEN` or `HELM_USER`/`HELM_PASSWORD` is set:
 
 ```bash
-make release TAG=0.1.0 VERSION=0.1.0
-# writes helm/dist/pertisk-kos-scaler-0.1.0.tgz
+make release-helm VERSION=1.2.5
 ```
 
-Install from the packaged chart or the local tree:
+Push a `X.Y.Z` tag to run the GitHub Release workflow (tests, multi-arch image,
+chart package, optional chart repo upload):
 
 ```bash
-helm upgrade --install pertisk-kos-scaler ./helm/dist/pertisk-kos-scaler-0.1.0.tgz \
-  --namespace pertisk-kos-scaler --create-namespace \
-  --set image.tag=0.1.0 \
+make create-tag TAG=1.2.5
+```
+
+Install from the chart repo:
+
+```bash
+helm repo add pertisk https://charts.tools.thaidevops.co
+helm repo update
+helm upgrade --install pertisk-kos-scaler pertisk/pertisk-kos-scaler \
+  --version 1.2.5 -n pertisk-kos-scaler --create-namespace \
   --set mgmt.username=admin \
   --set mgmt.password=admin
 ```
+
+Chart page: https://charts.tools.thaidevops.co/charts/pertisk-kos-scaler
+
+Or install from the packaged chart:
+
+```bash
+helm upgrade --install pertisk-kos-scaler ./helm/dist/pertisk-kos-scaler-1.2.5.tgz \
+  --namespace pertisk-kos-scaler --create-namespace \
+  --set mgmt.username=admin \
+  --set mgmt.password=admin
+```
+
 
 Or a short-lived JWT only (will stop working after mgmt JWT TTL):
 
