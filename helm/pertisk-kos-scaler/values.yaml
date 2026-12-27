@@ -91,7 +91,7 @@ config:
   syncInterval: "30s"
   disableDuringJobs: true
   drainTimeout: "30m"
-  listenAddr: "0.0.0.0:8080"
+  listenAddr: "[::]:8080"
   maxEvents: 100
   ignoredNamespaces:
     - kube-system

@@ -57,7 +57,7 @@ export PERTISK_MGMT_PASSWORD='...'
 cargo run -- --config ./config.yaml --kubeconfig /path/to/kubeconfig
 ```
 
-The dashboard and probes listen on `0.0.0.0:8080` by default:
+The dashboard and probes listen on `[::]:8080` by default (IPv4 and IPv6):
 
 - `GET /` operational dashboard
 - `GET /api/status` JSON snapshot

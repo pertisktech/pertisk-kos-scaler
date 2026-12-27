@@ -1,5 +1,5 @@
 use crate::controller::Autoscaler;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use axum::{
     Router,
     extract::State,
@@ -7,7 +7,8 @@ use axum::{
     response::{Html, IntoResponse, Json},
     routing::get,
 };
-use std::net::SocketAddr;
+use socket2::{Domain, Protocol, Socket, Type};
+use std::net::{SocketAddr, TcpListener as StdTcpListener};
 use std::sync::Arc;
 use tower_http::trace::TraceLayer;
 use tracing::{error, info};
@@ -64,9 +65,38 @@ pub fn router(autoscaler: Arc<Autoscaler>) -> Router {
 pub async fn serve(addr: SocketAddr, autoscaler: Arc<Autoscaler>) -> Result<()> {
     let app = router(autoscaler);
     info!(%addr, "starting dashboard and health server");
-    let listener = tokio::net::TcpListener::bind(addr).await?;
+    let listener = bind_listen(addr)?;
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+/// Bind the dashboard listener. `[::]` is dual-stack so IPv4 probes and IPv6
+/// Service traffic both reach the process on dual-stack clusters.
+fn bind_listen(addr: SocketAddr) -> Result<tokio::net::TcpListener> {
+    let domain = if addr.is_ipv6() {
+        Domain::IPV6
+    } else {
+        Domain::IPV4
+    };
+    let socket = Socket::new(domain, Type::STREAM, Some(Protocol::TCP))
+        .with_context(|| format!("create listener socket for {addr}"))?;
+    socket
+        .set_reuse_address(true)
+        .context("set SO_REUSEADDR")?;
+    if addr.is_ipv6() {
+        socket
+            .set_only_v6(false)
+            .context("set IPV6_V6ONLY=0 for dual-stack listen")?;
+    }
+    socket
+        .set_nonblocking(true)
+        .context("set listener nonblocking")?;
+    socket
+        .bind(&addr.into())
+        .with_context(|| format!("bind {addr}"))?;
+    socket.listen(1024).context("listen")?;
+    let listener = StdTcpListener::from(socket);
+    tokio::net::TcpListener::from_std(listener).context("adopt dashboard listener")
 }
 
 const DASHBOARD_HTML: &str = r#"<!doctype html>
@@ -225,6 +255,24 @@ mod tests {
             ready_response(false),
             (StatusCode::SERVICE_UNAVAILABLE, "not ready")
         );
+    }
+
+    #[tokio::test]
+    async fn dual_stack_listen_accepts_ipv4_and_ipv6() {
+        let listener = bind_listen("[::]:0".parse().unwrap()).expect("bind dual-stack");
+        let port = listener.local_addr().unwrap().port();
+        let accept = tokio::spawn(async move {
+            for _ in 0..2 {
+                let _ = listener.accept().await;
+            }
+        });
+        tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .expect("IPv4 connect");
+        tokio::net::TcpStream::connect(("::1", port))
+            .await
+            .expect("IPv6 connect");
+        accept.await.unwrap();
     }
 
     #[tokio::test]

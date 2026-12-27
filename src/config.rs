@@ -148,7 +148,8 @@ fn default_state_dir() -> String {
     "/var/lib/pertisk-kos-scaler".into()
 }
 fn default_listen_addr() -> String {
-    "0.0.0.0:8080".into()
+    // Dual-stack: [::] accepts IPv6 and, with IPV6_V6ONLY=0, IPv4 as well.
+    "[::]:8080".into()
 }
 fn default_max_events() -> usize {
     100
