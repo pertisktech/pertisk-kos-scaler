@@ -35,6 +35,7 @@ jobs:
           IMAGE_REPO="${SCALER_IMAGE_REPO:-${CI_REGISTRY_IMAGE:-${CI_REGISTRY}/${CI_PROJECT_PATH}}}"
           IMAGE_TAG="${IMAGE_TAG:-v0.1.${{ secrets.CI_PIPELINE_IID }}}"
           IMAGE_TAG="${IMAGE_TAG#v}"
+          export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$(nproc)}"
           make docker-push VERSION="$IMAGE_TAG" TAG="$IMAGE_TAG" IMAGE="$IMAGE_REPO"
 
       - name: package helm chart

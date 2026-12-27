@@ -1,0 +1,14 @@
+.git
+.github
+.gitignore
+target
+debug
+**/*.rs.bk
+helm
+helm/dist
+release
+.buildx-cache
+config.yaml
+.env
+.env.*
+*.md

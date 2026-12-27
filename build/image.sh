@@ -7,6 +7,8 @@
 #   PLATFORMS=linux/amd64,linux/arm64 PUSH=1 ./build/image.sh
 #
 # PUSH=1 defaults to linux/amd64,linux/arm64 so registry tags stay multi-arch.
+# The Dockerfile compiles on BUILDPLATFORM and cross-builds the other arch, so
+# rustc does not run under QEMU.
 # Image: ${IMAGE}:${VERSION}
 
 set -euo pipefail
@@ -25,6 +27,7 @@ BUILDER_NAME="${BUILDER_NAME:-pertisk-kos-scaler}"
 CACHE_DIR="${CACHE_DIR:-.buildx-cache/image}"
 CACHE_IMAGE="${CACHE_IMAGE:-${IMAGE}:buildcache}"
 PROVENANCE="${PROVENANCE:-false}"
+CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
 
 if [ -n "$PUSH" ] && [ -z "$PLATFORMS" ]; then
   PLATFORMS="$DEFAULT_PLATFORMS"
@@ -44,7 +47,11 @@ cache_args=(
   --cache-to "type=registry,ref=${CACHE_IMAGE},mode=max,ignore-error=true"
 )
 
-echo "Building ${IMAGE}:${VERSION} platforms='${PLATFORMS:-native}' push=${PUSH:-0}"
+build_args=(
+  --build-arg "CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}"
+)
+
+echo "Building ${IMAGE}:${VERSION} platforms='${PLATFORMS:-native}' push=${PUSH:-0} cargo_jobs=${CARGO_BUILD_JOBS}"
 
 if [ -n "$PLATFORMS" ]; then
   if [ -z "$PUSH" ]; then
@@ -53,6 +60,7 @@ if [ -n "$PLATFORMS" ]; then
   fi
   docker buildx build --builder "$BUILDER_NAME" --platform "$PLATFORMS" -f "$DOCKERFILE" \
     "${cache_args[@]}" \
+    "${build_args[@]}" \
     --provenance="$PROVENANCE" \
     -t "${IMAGE}:${VERSION}" \
     -t "${IMAGE}:v${VERSION}" \
@@ -68,6 +76,7 @@ else
     *) echo "Error: unsupported native arch: $(uname -m)" >&2; exit 1 ;;
   esac
   docker buildx build --builder "$BUILDER_NAME" --platform "$NATIVE_PLATFORM" --load -f "$DOCKERFILE" \
+    "${build_args[@]}" \
     --provenance="$PROVENANCE" \
     -t "${IMAGE}:${VERSION}" \
     -t "${IMAGE}:latest" \

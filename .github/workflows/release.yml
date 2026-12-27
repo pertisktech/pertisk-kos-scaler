@@ -59,7 +59,9 @@ jobs:
       - name: Build and push image
         env:
           VERSION: ${{ steps.version.outputs.VERSION }}
-        run: make docker-push VERSION="$VERSION" TAG="$VERSION" IMAGE="${{ env.IMAGE }}" PLATFORMS="${{ env.PLATFORMS }}"
+        run: |
+          export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-$(nproc)}"
+          make docker-push VERSION="$VERSION" TAG="$VERSION" IMAGE="${{ env.IMAGE }}" PLATFORMS="${{ env.PLATFORMS }}"
 
       - name: Summary
         run: |

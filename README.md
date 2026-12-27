@@ -76,8 +76,10 @@ make release VERSION=1.2.5
 
 `make docker` loads a single-platform image locally. `make docker-push` publishes
 a multi-arch manifest (`linux/amd64` + `linux/arm64`) tagged with `VERSION`,
-`vVERSION`, and `latest`. `make release` pushes that image, then packages the
-Helm chart to `helm/dist/pertisk-kos-scaler-<VERSION>.tgz`.
+`vVERSION`, and `latest`. The image build compiles on the native builder
+platform and cross-compiles the other arch, so CI does not run rustc under QEMU.
+`make release` pushes that image, then packages the Helm chart to
+`helm/dist/pertisk-kos-scaler-<VERSION>.tgz`.
 
 Upload the chart when `HELM_CHART_TOKEN` or `HELM_USER`/`HELM_PASSWORD` is set:
 
