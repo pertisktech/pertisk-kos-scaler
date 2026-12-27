@@ -78,6 +78,8 @@ make release VERSION=1.2.5
 a multi-arch manifest (`linux/amd64` + `linux/arm64`) tagged with `VERSION`,
 `vVERSION`, and `latest`. The image build compiles on the native builder
 platform and cross-compiles the other arch, so CI does not run rustc under QEMU.
+Pushes go through the Docker engine client because Harbor rejects BuildKit blob
+uploads with `digest_invalid`.
 `make release` pushes that image, then packages the Helm chart to
 `helm/dist/pertisk-kos-scaler-<VERSION>.tgz`.
 
