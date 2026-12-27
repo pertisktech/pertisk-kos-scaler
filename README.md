@@ -109,6 +109,11 @@ helm upgrade --install pertisk-kos-scaler ./helm/pertisk-kos-scaler \
 The chart runs a single replica, mounts a PVC at `stateDir` for event history, and
 exposes the dashboard on a ClusterIP Service. Ingress is opt-in.
 
+Keep `workerPool.minSize` at the idle floor you want. Raising `minSize` makes the
+scaler add workers until that count is reached; lowering it lets scale-down resume.
+The container user is uid `100` / gid `101`. The chart matches those IDs and
+chowns the state volume so cooldown and drain history survive restarts.
+
 RBAC grants node cordon/uncordon, pod list, and `pods/eviction` create so drains
 respect PodDisruptionBudgets.
 

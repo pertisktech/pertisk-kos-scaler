@@ -19,8 +19,13 @@ serviceAccount:
   name: ""
 
 podAnnotations: {}
+# Must match the image user (Dockerfile pins appuser 100:101).
+# Pertisk kubelets may apply fsGroup without honoring runAsUser, so these
+# IDs have to be the IDs the process actually runs as.
 podSecurityContext:
-  fsGroup: 65534
+  fsGroup: 101
+  runAsGroup: 101
+  runAsUser: 100
   seccompProfile:
     type: RuntimeDefault
 
@@ -30,8 +35,9 @@ securityContext:
     drop:
       - ALL
   readOnlyRootFilesystem: true
+  runAsGroup: 101
   runAsNonRoot: true
-  runAsUser: 65534
+  runAsUser: 100
 
 service:
   type: ClusterIP
@@ -118,3 +124,7 @@ statePersistence:
   accessModes:
     - ReadWriteOnce
   size: 1Gi
+  # Best-effort chown so the PVC is writable when fsGroup is ignored (common on NFS).
+  permissionFix:
+    enabled: true
+    image: alpine:3.20

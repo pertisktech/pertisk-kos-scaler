@@ -15,8 +15,8 @@ RUN touch src/main.rs && cargo build --release
 FROM alpine:3.20
 
 RUN apk add --no-cache ca-certificates \
-    && addgroup -S appgroup \
-    && adduser -S appuser -G appgroup \
+    && addgroup -g 101 -S appgroup \
+    && adduser -u 100 -S -G appgroup -H -D appuser \
     && mkdir -p /var/lib/pertisk-kos-scaler \
     && chown appuser:appgroup /var/lib/pertisk-kos-scaler
 
