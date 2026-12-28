@@ -61,6 +61,16 @@ pub async fn index() -> Html<&'static str> {
     Html(DASHBOARD_HTML)
 }
 
+async fn favicon() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "image/svg+xml"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        include_str!("favicon.svg"),
+    )
+}
+
 pub async fn login_page(State(state): State<HttpState>) -> Response {
     if !state.auth.enabled {
         return Redirect::to("/").into_response();
@@ -107,7 +117,13 @@ async fn require_login(State(state): State<HttpState>, request: Request, next: N
     let path = request.uri().path();
     if matches!(
         path,
-        "/healthz" | "/readyz" | "/login" | "/api/login" | "/logout"
+        "/healthz"
+            | "/readyz"
+            | "/login"
+            | "/api/login"
+            | "/logout"
+            | "/favicon.svg"
+            | "/favicon.ico"
     ) {
         return next.run(request).await;
     }
@@ -130,6 +146,8 @@ pub fn router(autoscaler: Arc<Autoscaler>, auth: AuthConfig) -> Router {
         .route("/login", get(login_page))
         .route("/api/login", post(login))
         .route("/logout", post(logout).get(logout))
+        .route("/favicon.svg", get(favicon))
+        .route("/favicon.ico", get(favicon))
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/api/status", get(status))
@@ -192,6 +210,7 @@ const DASHBOARD_HTML: &str = r#"<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pertisk KOS Scaler</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <style>
     :root {
       --bg: #0c0d18; --card: #131421; --border: #2c2f4c; --text: #e6e7f0;
@@ -339,6 +358,7 @@ const LOGIN_HTML: &str = r#"<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Login · Pertisk KOS Scaler</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <style>
     :root { --bg: #0c0d18; --card: #131421; --border: #2c2f4c; --text: #e6e7f0; --muted: #7778a0; --primary: #9a7bf7; --danger: #ff5c56; }
     * { box-sizing: border-box; }
@@ -409,6 +429,27 @@ mod tests {
             .await
             .expect("IPv6 connect");
         accept.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn favicon_is_served_on_dashboard_and_login() {
+        let app = Router::new()
+            .route("/favicon.svg", get(favicon))
+            .route("/favicon.ico", get(favicon));
+        for path in ["/favicon.svg", "/favicon.ico"] {
+            let response = app
+                .clone()
+                .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()[header::CONTENT_TYPE], "image/svg+xml");
+            let body = response.into_body().collect().await.unwrap().to_bytes();
+            assert_eq!(&body[..], include_bytes!("favicon.svg"));
+        }
+        for page in [DASHBOARD_HTML, LOGIN_HTML] {
+            assert!(page.contains(r#"<link rel="icon" type="image/svg+xml" href="/favicon.svg">"#));
+        }
     }
 
     #[tokio::test]
