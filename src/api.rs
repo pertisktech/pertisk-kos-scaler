@@ -1,12 +1,14 @@
-use crate::controller::Autoscaler;
+use crate::{auth::AuthConfig, controller::Autoscaler};
 use anyhow::{Context, Result};
 use axum::{
-    Router,
-    extract::State,
-    http::StatusCode,
-    response::{Html, IntoResponse, Json},
-    routing::get,
+    Form, Json, Router,
+    extract::{Request, State},
+    http::{StatusCode, header},
+    middleware::{self, Next},
+    response::{Html, IntoResponse, Redirect, Response},
+    routing::{get, post},
 };
+use serde::Deserialize;
 use socket2::{Domain, Protocol, Socket, Type};
 use std::net::{SocketAddr, TcpListener as StdTcpListener};
 use std::sync::Arc;
@@ -16,6 +18,13 @@ use tracing::{error, info};
 #[derive(Clone)]
 pub struct HttpState {
     pub autoscaler: Arc<Autoscaler>,
+    pub auth: AuthConfig,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LoginForm {
+    username: String,
+    password: String,
 }
 
 pub fn ready_response(ready: bool) -> (StatusCode, &'static str) {
@@ -52,18 +61,98 @@ pub async fn index() -> Html<&'static str> {
     Html(DASHBOARD_HTML)
 }
 
-pub fn router(autoscaler: Arc<Autoscaler>) -> Router {
+pub async fn login_page(State(state): State<HttpState>) -> Response {
+    if !state.auth.enabled {
+        return Redirect::to("/").into_response();
+    }
+    Html(LOGIN_HTML).into_response()
+}
+
+pub async fn login(State(state): State<HttpState>, Form(form): Form<LoginForm>) -> Response {
+    if !state.auth.enabled {
+        return Redirect::to("/").into_response();
+    }
+    if state
+        .auth
+        .credentials_match(form.username.trim(), &form.password)
+    {
+        let mut response = Redirect::to("/").into_response();
+        if let Ok(value) = state.auth.issue_cookie().parse() {
+            response.headers_mut().insert(header::SET_COOKIE, value);
+        }
+        return response;
+    }
+    (
+        StatusCode::UNAUTHORIZED,
+        Html(LOGIN_HTML.replace(
+            "<!--ERROR-->",
+            "<p class=\"error\">Invalid username or password.</p>",
+        )),
+    )
+        .into_response()
+}
+
+pub async fn logout() -> Response {
+    let mut response = Redirect::to("/login").into_response();
+    if let Ok(value) = AuthConfig::clear_cookie().parse() {
+        response.headers_mut().insert(header::SET_COOKIE, value);
+    }
+    response
+}
+
+async fn require_login(State(state): State<HttpState>, request: Request, next: Next) -> Response {
+    if !state.auth.enabled {
+        return next.run(request).await;
+    }
+    let path = request.uri().path();
+    if matches!(
+        path,
+        "/healthz" | "/readyz" | "/login" | "/api/login" | "/logout"
+    ) {
+        return next.run(request).await;
+    }
+    let cookie = request
+        .headers()
+        .get(header::COOKIE)
+        .and_then(|value| value.to_str().ok());
+    if state.auth.cookie_valid(cookie) {
+        return next.run(request).await;
+    }
+    if path.starts_with("/api/") {
+        return (StatusCode::UNAUTHORIZED, "login required").into_response();
+    }
+    Redirect::to("/login").into_response()
+}
+
+pub fn router(autoscaler: Arc<Autoscaler>, auth: AuthConfig) -> Router {
     Router::new()
         .route("/", get(index))
+        .route("/login", get(login_page))
+        .route("/api/login", post(login))
+        .route("/logout", post(logout).get(logout))
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/api/status", get(status))
+        .layer(middleware::from_fn_with_state(
+            HttpState {
+                autoscaler: autoscaler.clone(),
+                auth: auth.clone(),
+            },
+            require_login,
+        ))
         .layer(TraceLayer::new_for_http())
-        .with_state(HttpState { autoscaler })
+        .with_state(HttpState { autoscaler, auth })
 }
 
-pub async fn serve(addr: SocketAddr, autoscaler: Arc<Autoscaler>) -> Result<()> {
-    let app = router(autoscaler);
+pub async fn serve(addr: SocketAddr, autoscaler: Arc<Autoscaler>, auth: AuthConfig) -> Result<()> {
+    if auth.enabled {
+        info!(username = %auth.username, "dashboard login enabled");
+    } else {
+        info!(
+            "dashboard login disabled; set PERTISK_KOS_SCALER_AUTH_USERNAME and PERTISK_KOS_SCALER_AUTH_PASSWORD"
+        );
+    }
+    let app = router(autoscaler, auth);
     info!(%addr, "starting dashboard and health server");
     let listener = bind_listen(addr)?;
     axum::serve(listener, app).await?;
@@ -113,6 +202,8 @@ const DASHBOARD_HTML: &str = r#"<!doctype html>
     .shell { max-width: 1280px; margin: 0 auto; padding: 28px; }
     h1 { margin: 0 0 8px; font-size: 2.2rem; letter-spacing: -0.04em; }
     .lede, .sub, .empty { color: #a8aac6; }
+    .top { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+    .logout { color: var(--text); border: 1px solid var(--border); background: transparent; border-radius: 10px; padding: 8px 12px; cursor: pointer; }
     .meta { display: flex; gap: 10px; flex-wrap: wrap; margin: 16px 0 22px; }
     .pill { padding: 8px 12px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--primary) 40%, transparent); font-size: 13px; color: #a8aac6; }
     .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 22px; }
@@ -133,8 +224,13 @@ const DASHBOARD_HTML: &str = r#"<!doctype html>
 </head>
 <body>
   <div class="shell">
-    <h1 id="title">Pertisk KOS Scaler</h1>
-    <p class="lede" id="endpoint"></p>
+    <div class="top">
+      <div>
+        <h1 id="title">Pertisk KOS Scaler</h1>
+        <p class="lede" id="endpoint"></p>
+      </div>
+      <form method="post" action="/logout"><button class="logout" type="submit">Log out</button></form>
+    </div>
     <div class="meta">
       <div class="pill" id="sync">Sync</div>
       <div class="pill" id="uptime">Uptime</div>
@@ -226,6 +322,7 @@ const DASHBOARD_HTML: &str = r#"<!doctype html>
     async function refresh() {
       try {
         const res = await fetch('/api/status', { cache: 'no-store' });
+        if (res.status === 401) { location.href = '/login'; return; }
         if (!res.ok) return;
         render(await res.json());
       } catch (_) {}
@@ -233,6 +330,39 @@ const DASHBOARD_HTML: &str = r#"<!doctype html>
     refresh();
     setInterval(refresh, 3000);
   </script>
+</body>
+</html>"#;
+
+const LOGIN_HTML: &str = r#"<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Login · Pertisk KOS Scaler</title>
+  <style>
+    :root { --bg: #0c0d18; --card: #131421; --border: #2c2f4c; --text: #e6e7f0; --muted: #7778a0; --primary: #9a7bf7; --danger: #ff5c56; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: Inter, -apple-system, sans-serif; color: var(--text); background: var(--bg); }
+    form { width: min(380px, calc(100vw - 32px)); background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 28px; }
+    h1 { margin: 0 0 8px; font-size: 1.6rem; }
+    p { color: var(--muted); margin: 0 0 18px; }
+    label { display: block; font-size: 13px; margin: 12px 0 6px; color: #a8aac6; }
+    input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: #0c0d18; color: var(--text); }
+    button { width: 100%; margin-top: 18px; padding: 11px 12px; border: 0; border-radius: 10px; background: var(--primary); color: #120c24; font-weight: 700; cursor: pointer; }
+    .error { color: #ffc7c4; background: color-mix(in srgb, var(--danger) 15%, transparent); padding: 10px 12px; border-radius: 10px; }
+  </style>
+</head>
+<body>
+  <form method="post" action="/api/login">
+    <h1>Pertisk KOS Scaler</h1>
+    <p>Sign in with the dashboard username and password.</p>
+    <!--ERROR-->
+    <label for="username">Username</label>
+    <input id="username" name="username" autocomplete="username" required>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button type="submit">Log in</button>
+  </form>
 </body>
 </html>"#;
 
@@ -253,6 +383,14 @@ mod tests {
             ready_response(false),
             (StatusCode::SERVICE_UNAVAILABLE, "not ready")
         );
+    }
+
+    #[test]
+    fn login_page_posts_username_and_password() {
+        assert!(LOGIN_HTML.contains("action=\"/api/login\""));
+        assert!(LOGIN_HTML.contains("name=\"username\""));
+        assert!(LOGIN_HTML.contains("name=\"password\""));
+        assert!(DASHBOARD_HTML.contains("action=\"/logout\""));
     }
 
     #[tokio::test]

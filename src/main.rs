@@ -1,4 +1,5 @@
 mod api;
+mod auth;
 mod config;
 mod controller;
 mod mgmt;
@@ -81,7 +82,7 @@ async fn main() -> Result<()> {
     );
     tokio::select! {
         result = scaler.clone().run() => result,
-        result = api::serve(listen_addr, scaler) => result,
+        result = api::serve(listen_addr, scaler, auth::AuthConfig::from_env()) => result,
     }
 }
 

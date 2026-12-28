@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --bin pertisk-kos-scaler
-      - run: helm lint helm/pertisk-kos-scaler
+      - run: helm lint helm/pertisk-kos-scaler --set mgmt.username=ci --set mgmt.password=ci
 
   docker:
     name: Docker multi-arch image

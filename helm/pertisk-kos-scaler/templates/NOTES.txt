@@ -1,0 +1,18 @@
+Pertisk KOS Scaler {{ .Chart.AppVersion }} is installed.
+
+Dashboard:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "pertisk-kos-scaler.fullname" . }} 8080:{{ .Values.service.port }}
+  Then open http://127.0.0.1:8080
+
+{{- $auth := .Values.auth | default dict }}
+{{- if $auth.enabled }}
+Sign in with the dashboard username/password from Secret {{ include "pertisk-kos-scaler.authSecretName" . }}.
+{{- if not $auth.password }}
+If auth.password was empty, the chart reused mgmt.username/mgmt.password.
+{{- end }}
+{{- else }}
+Dashboard login is disabled (auth.enabled=false).
+{{- end }}
+
+Config is mounted from Secret {{ include "pertisk-kos-scaler.configSecretName" . }}.
+Health probes stay public at /healthz and /readyz.

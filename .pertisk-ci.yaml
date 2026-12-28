@@ -12,7 +12,7 @@ jobs:
       - name: cargo test
         run: cargo test --bin pertisk-kos-scaler
       - name: helm lint
-        run: helm lint helm/pertisk-kos-scaler
+        run: helm lint helm/pertisk-kos-scaler --set mgmt.username=ci --set mgmt.password=ci
 
   build-docker:
     runs-on: docker

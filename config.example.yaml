@@ -1,4 +1,5 @@
 # Pertisk KOS scaler configuration.
+# In cluster this file is loaded from a Kubernetes Secret.
 # clusterId is the UUID returned by GET /api/clusters from pertisk-mgmt.
 mgmtEndpoint: "https://mgmt.example.com:8080"
 clusterId: "replace-with-pertisk-cluster-id"

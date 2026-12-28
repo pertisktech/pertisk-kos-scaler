@@ -52,7 +52,7 @@ docker-push docker-multi: ## Build and push a multi-arch image (amd64 + arm64)
 	@echo "Pushed multi-arch ($(PLATFORMS)): $(IMAGE):$(TAG)"
 
 helm-lint: ## Lint the Helm chart
-	helm lint $(CHART)
+	helm lint $(CHART) --set mgmt.username=lint --set mgmt.password=lint
 
 package-helm helm-package: ## Package Helm chart to helm/dist
 	chmod +x build/publish-helm.sh

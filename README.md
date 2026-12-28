@@ -54,13 +54,22 @@ cp config.example.yaml config.yaml
 # Edit mgmtEndpoint and clusterId.
 export PERTISK_MGMT_USERNAME='admin'
 export PERTISK_MGMT_PASSWORD='...'
+# Optional locally. Helm injects these from a Secret.
+export PERTISK_KOS_SCALER_AUTH_USERNAME='admin'
+export PERTISK_KOS_SCALER_AUTH_PASSWORD='...'
 cargo run -- --config ./config.yaml --kubeconfig /path/to/kubeconfig
 ```
 
-The dashboard and probes listen on `[::]:8080` by default (IPv4 and IPv6):
+The dashboard and probes listen on `[::]:8080` by default (IPv4 and IPv6).
+When `PERTISK_KOS_SCALER_AUTH_USERNAME` and `PERTISK_KOS_SCALER_AUTH_PASSWORD`
+are set, `/` and `/api/status` require a session cookie from `POST /api/login`.
+Leave those variables unset for unauthenticated local runs.
 
+- `GET /login` dashboard sign-in page
+- `POST /api/login` username/password form
 - `GET /` operational dashboard
 - `GET /api/status` JSON snapshot
+- `POST /logout` clear the session
 - `GET /healthz` liveness
 - `GET /readyz` readiness after Kubernetes and management auth succeed
 
@@ -68,10 +77,10 @@ The dashboard and probes listen on `[::]:8080` by default (IPv4 and IPv6):
 
 ```bash
 make help
-make docker VERSION=1.2.5
-make docker-push VERSION=1.2.5
-make package-helm VERSION=1.2.5
-make release VERSION=1.2.5
+make docker VERSION=1.2.7
+make docker-push VERSION=1.2.7
+make package-helm VERSION=1.2.7
+make release VERSION=1.2.7
 ```
 
 `make docker` loads a single-platform image locally. `make docker-push` publishes
@@ -86,14 +95,14 @@ uploads with `digest_invalid`.
 Upload the chart when `HELM_CHART_TOKEN` or `HELM_USER`/`HELM_PASSWORD` is set:
 
 ```bash
-make release-helm VERSION=1.2.5
+make release-helm VERSION=1.2.7
 ```
 
 Push a `X.Y.Z` tag to run the GitHub Release workflow (tests, multi-arch image,
 chart package, chart repo upload, GitHub Release with the chart tarball):
 
 ```bash
-make create-tag TAG=1.2.5
+make create-tag TAG=1.2.7
 ```
 
 Install from the chart repo:
@@ -102,7 +111,7 @@ Install from the chart repo:
 helm repo add pertisk https://charts.tools.thaidevops.co
 helm repo update
 helm upgrade --install pertisk-kos-scaler pertisk/pertisk-kos-scaler \
-  --version 1.2.5 -n pertisk-kos-scaler --create-namespace \
+  --version 1.2.7 -n pertisk-kos-scaler --create-namespace \
   --set mgmt.username=admin \
   --set mgmt.password=admin
 ```
@@ -112,31 +121,54 @@ Chart page: https://charts.tools.thaidevops.co/charts/pertisk-kos-scaler
 Or install from the packaged chart:
 
 ```bash
-helm upgrade --install pertisk-kos-scaler ./helm/dist/pertisk-kos-scaler-1.2.5.tgz \
+helm upgrade --install pertisk-kos-scaler ./helm/dist/pertisk-kos-scaler-1.2.7.tgz \
   --namespace pertisk-kos-scaler --create-namespace \
   --set mgmt.username=admin \
   --set mgmt.password=admin
 ```
 
 
-Or a short-lived JWT only (will stop working after mgmt JWT TTL):
+Or a short-lived JWT only (will stop working after mgmt JWT TTL). Dashboard login
+still needs a password:
 
 ```bash
 helm upgrade --install pertisk-kos-scaler ./helm/pertisk-kos-scaler \
   --namespace pertisk-kos-scaler --create-namespace \
-  --set mgmt.token="$PERTISK_MGMT_TOKEN"
+  --set mgmt.token="$PERTISK_MGMT_TOKEN" \
+  --set auth.username=admin \
+  --set auth.password="$PERTISK_KOS_SCALER_AUTH_PASSWORD"
 ```
 
-Or point at an existing secret with `username`/`password` keys:
+Or point at an existing management secret with `username`/`password` keys, and
+set dashboard credentials separately:
 
 ```bash
 helm upgrade --install pertisk-kos-scaler ./helm/pertisk-kos-scaler \
   --namespace pertisk-kos-scaler --create-namespace \
-  --set mgmt.existingSecret=pertisk-mgmt-credentials
+  --set mgmt.existingSecret=pertisk-mgmt-credentials \
+  --set auth.username=admin \
+  --set auth.password="$PERTISK_KOS_SCALER_AUTH_PASSWORD"
 ```
 
-The chart runs a single replica, mounts a PVC at `stateDir` for event history, and
+Dedicated dashboard credentials:
+
+```bash
+helm upgrade --install pertisk-kos-scaler ./helm/pertisk-kos-scaler \
+  --namespace pertisk-kos-scaler --create-namespace \
+  --set mgmt.username=admin \
+  --set mgmt.password=admin \
+  --set auth.username=scaler \
+  --set auth.password="$PERTISK_KOS_SCALER_AUTH_PASSWORD"
+```
+
+The chart runs a single replica, stores `config.yaml` in a Secret, injects
+dashboard login from a Secret, mounts a PVC at `stateDir` for event history, and
 exposes the dashboard on a ClusterIP Service. Ingress is opt-in.
+
+If `auth.username` / `auth.password` are empty, the chart reuses
+`mgmt.username` / `mgmt.password`. Use `auth.existingSecret` or
+`configSecret.existingSecret` to supply those Secrets yourself. Set
+`auth.enabled=false` only when the dashboard is not reachable.
 
 Keep `workerPool.minSize` at the idle floor you want. Raising `minSize` makes the
 scaler add workers until that count is reached; lowering it lets scale-down resume.
@@ -151,3 +183,9 @@ respect PodDisruptionBudgets.
 See [`config.example.yaml`](./config.example.yaml). Hardware fields under
 `workerPool` are optional and map directly to Pertisk's `memory`, `cores`, and
 `disk_gb` node-create overrides.
+
+Helm writes that YAML into Secret `<release>-config` (`configSecret.key`,
+default `config.yaml`) and mounts it at `/etc/pertisk-kos-scaler/config.yaml`.
+Dashboard credentials live in Secret `<release>-auth` and are injected as
+`PERTISK_KOS_SCALER_AUTH_USERNAME`, `PERTISK_KOS_SCALER_AUTH_PASSWORD`, and
+`PERTISK_KOS_SCALER_AUTH_SECRET`.

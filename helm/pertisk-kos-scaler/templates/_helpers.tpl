@@ -69,3 +69,27 @@ Get the secret name containing Pertisk management credentials
 {{- include "pertisk-kos-scaler.fullname" . }}-credentials
 {{- end }}
 {{- end }}
+
+{{/*
+Get the secret name containing scaler config.yaml
+*/}}
+{{- define "pertisk-kos-scaler.configSecretName" -}}
+{{- $cfg := .Values.configSecret | default dict }}
+{{- if $cfg.existingSecret }}
+{{- $cfg.existingSecret }}
+{{- else }}
+{{- include "pertisk-kos-scaler.fullname" . }}-config
+{{- end }}
+{{- end }}
+
+{{/*
+Get the secret name containing dashboard login credentials
+*/}}
+{{- define "pertisk-kos-scaler.authSecretName" -}}
+{{- $auth := .Values.auth | default dict }}
+{{- if $auth.existingSecret }}
+{{- $auth.existingSecret }}
+{{- else }}
+{{- include "pertisk-kos-scaler.fullname" . }}-auth
+{{- end }}
+{{- end }}

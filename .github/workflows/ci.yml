@@ -37,7 +37,9 @@ jobs:
             echo "helm CLI not found" >&2
             exit 1
           fi
-          helm lint helm/pertisk-kos-scaler
+          helm lint helm/pertisk-kos-scaler \
+            --set mgmt.username=ci \
+            --set mgmt.password=ci
           helm template pertisk-kos-scaler helm/pertisk-kos-scaler \
             --set mgmt.clusterId=ci \
             --set mgmt.username=ci \

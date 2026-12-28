@@ -15,7 +15,8 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        checksum/config: {{ toYaml (dict "config" .Values.config "stateDir" .Values.stateDir "endpoint" .Values.mgmt.endpoint "clusterId" .Values.mgmt.clusterId "configSecret" (.Values.configSecret | default dict)) | sha256sum }}
+        checksum/auth: {{ toYaml (dict "enabled" ((.Values.auth | default dict).enabled) "username" ((.Values.auth | default dict).username) "password" ((.Values.auth | default dict).password) "existingSecret" ((.Values.auth | default dict).existingSecret) "mgmtUsername" .Values.mgmt.username "mgmtPassword" .Values.mgmt.password) | sha256sum }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -100,6 +101,24 @@ spec:
                   optional: true
             - name: PERTISK_KOS_SCALER_STATE_DIR
               value: {{ .Values.stateDir | quote }}
+            {{- $auth := .Values.auth | default dict }}
+            {{- if $auth.enabled }}
+            - name: PERTISK_KOS_SCALER_AUTH_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "pertisk-kos-scaler.authSecretName" . }}
+                  key: {{ $auth.usernameKey | default "username" }}
+            - name: PERTISK_KOS_SCALER_AUTH_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "pertisk-kos-scaler.authSecretName" . }}
+                  key: {{ $auth.passwordKey | default "password" }}
+            - name: PERTISK_KOS_SCALER_AUTH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "pertisk-kos-scaler.authSecretName" . }}
+                  key: {{ $auth.secretKey | default "secret" }}
+            {{- end }}
           ports:
             - name: http
               containerPort: 8080
@@ -128,8 +147,11 @@ spec:
               mountPath: /tmp
       volumes:
         - name: config
-          configMap:
-            name: {{ include "pertisk-kos-scaler.fullname" . }}
+          secret:
+            secretName: {{ include "pertisk-kos-scaler.configSecretName" . }}
+            items:
+              - key: {{ (.Values.configSecret | default dict).key | default "config.yaml" }}
+                path: config.yaml
         - name: tmp
           emptyDir: {}
         - name: state

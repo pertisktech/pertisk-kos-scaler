@@ -2,8 +2,8 @@ apiVersion: v2
 name: pertisk-kos-scaler
 description: Kubernetes worker-node autoscaler for Pertisk KOS clusters
 type: application
-version: 1.2.5
-appVersion: "1.2.5"
+version: 1.2.7
+appVersion: "1.2.7"
 home: https://github.com/pertisktech/pertisk-kos-scaler
 sources:
   - https://github.com/pertisktech/pertisk-kos-scaler

@@ -7,8 +7,11 @@ authors = ["Pertisk Tech"]
 
 [dependencies]
 anyhow = "1"
-axum = "0.7"
+axum = { version = "0.7", features = ["form"] }
 chrono = { version = "0.4", features = ["serde"] }
+hmac = "0.12"
+sha2 = "0.10"
+subtle = "2"
 clap = { version = "4", features = ["derive", "env"] }
 humantime = "2"
 humantime-serde = "1.1"
