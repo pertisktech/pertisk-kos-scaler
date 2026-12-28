@@ -11,7 +11,13 @@ spec:
   resources:
     requests:
       storage: {{ .Values.statePersistence.size }}
+  {{- $pv := .Values.statePersistence.persistentVolume | default dict }}
+  {{- if $pv.enabled }}
+  storageClassName: {{ .Values.statePersistence.storageClassName | default "" | quote }}
+  volumeName: {{ include "pertisk-kos-scaler.persistentVolumeName" . | quote }}
+  {{- else }}
   {{- with .Values.statePersistence.storageClassName }}
   storageClassName: {{ . | quote }}
+  {{- end }}
   {{- end }}
 {{- end }}

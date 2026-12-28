@@ -142,6 +142,22 @@ statePersistence:
   accessModes:
     - ReadWriteOnce
   size: 1Gi
+  # Optionally create a static PersistentVolume and bind the state PVC to it.
+  # When disabled, the StorageClass provisions the volume dynamically.
+  persistentVolume:
+    enabled: false
+    # Defaults to <namespace>-<fullname>-state.
+    name: ""
+    reclaimPolicy: Retain
+    # nfs or hostPath
+    type: nfs
+    nfs:
+      server: ""
+      # Dedicated directory on the NFS server, e.g. /home/storages/nfs/pertisk-kos-scaler
+      path: ""
+    hostPath:
+      path: /var/lib/pertisk-kos-scaler-state
+      node: ""
   # Best-effort chown so the PVC is writable when fsGroup is ignored (common on NFS).
   permissionFix:
     enabled: true

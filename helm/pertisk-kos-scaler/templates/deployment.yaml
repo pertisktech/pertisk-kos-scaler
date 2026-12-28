@@ -17,6 +17,10 @@ spec:
       annotations:
         checksum/config: {{ toYaml (dict "config" .Values.config "stateDir" .Values.stateDir "endpoint" .Values.mgmt.endpoint "clusterId" .Values.mgmt.clusterId "configSecret" (.Values.configSecret | default dict)) | sha256sum }}
         checksum/auth: {{ toYaml (dict "enabled" ((.Values.auth | default dict).enabled) "username" ((.Values.auth | default dict).username) "password" ((.Values.auth | default dict).password) "existingSecret" ((.Values.auth | default dict).existingSecret) "mgmtUsername" .Values.mgmt.username "mgmtPassword" .Values.mgmt.password) | sha256sum }}
+        {{- $staticPV := .Values.statePersistence.persistentVolume | default dict }}
+        {{- if and .Values.statePersistence.enabled $staticPV.enabled }}
+        checksum/persistent-volume: {{ toYaml $staticPV | sha256sum }}
+        {{- end }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -161,9 +165,22 @@ spec:
           {{- else }}
           emptyDir: {}
           {{- end }}
+      {{- $pv := .Values.statePersistence.persistentVolume | default dict }}
+      {{- if and .Values.statePersistence.enabled $pv.enabled (eq ($pv.type | default "nfs") "hostPath") }}
+      {{- $node := required "statePersistence.persistentVolume.hostPath.node is required" (($pv.hostPath | default dict).node) }}
+      {{- $selector := deepCopy (.Values.nodeSelector | default dict) }}
+      {{- $selected := index $selector "kubernetes.io/hostname" }}
+      {{- if and $selected (ne $selected $node) }}
+      {{- fail "nodeSelector kubernetes.io/hostname conflicts with statePersistence.persistentVolume.hostPath.node" }}
+      {{- end }}
+      {{- $_ := set $selector "kubernetes.io/hostname" $node }}
+      nodeSelector:
+        {{- toYaml $selector | nindent 8 }}
+      {{- else }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- end }}
       {{- with .Values.affinity }}
       affinity:

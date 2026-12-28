@@ -1,0 +1,60 @@
+{{- $p := .Values.statePersistence }}
+{{- $pv := $p.persistentVolume | default dict }}
+{{- if and $p.enabled $pv.enabled }}
+{{- if $p.existingClaim }}
+{{- fail "statePersistence.persistentVolume.enabled cannot be combined with statePersistence.existingClaim" }}
+{{- end }}
+{{- $claim := printf "%s-state" (include "pertisk-kos-scaler.fullname" .) }}
+{{- $existing := lookup "v1" "PersistentVolumeClaim" .Release.Namespace $claim }}
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ include "pertisk-kos-scaler.persistentVolumeName" . | quote }}
+  labels:
+    {{- include "pertisk-kos-scaler.labels" . | nindent 4 }}
+spec:
+  capacity:
+    storage: {{ $p.size | quote }}
+  accessModes:
+    {{- toYaml $p.accessModes | nindent 4 }}
+  persistentVolumeReclaimPolicy: {{ $pv.reclaimPolicy | default "Retain" | quote }}
+  storageClassName: {{ $p.storageClassName | default "" | quote }}
+  claimRef:
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    namespace: {{ .Release.Namespace | quote }}
+    name: {{ $claim | quote }}
+    {{- if and $existing $existing.metadata $existing.metadata.uid }}
+    uid: {{ $existing.metadata.uid | quote }}
+    {{- end }}
+  {{- $type := $pv.type | default "nfs" }}
+  {{- if eq $type "nfs" }}
+  {{- $nfs := $pv.nfs | default dict }}
+  {{- $path := required "statePersistence.persistentVolume.nfs.path is required" $nfs.path }}
+  {{- if not (hasPrefix "/" $path) }}
+  {{- fail "statePersistence.persistentVolume.nfs.path must be an absolute path" }}
+  {{- end }}
+  nfs:
+    server: {{ required "statePersistence.persistentVolume.nfs.server is required" $nfs.server | quote }}
+    path: {{ $path | quote }}
+  {{- else if eq $type "hostPath" }}
+  {{- $host := $pv.hostPath | default dict }}
+  {{- $path := required "statePersistence.persistentVolume.hostPath.path is required" $host.path }}
+  {{- if not (hasPrefix "/" $path) }}
+  {{- fail "statePersistence.persistentVolume.hostPath.path must be an absolute path" }}
+  {{- end }}
+  hostPath:
+    path: {{ $path | quote }}
+    type: DirectoryOrCreate
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - {{ required "statePersistence.persistentVolume.hostPath.node is required" $host.node | quote }}
+  {{- else }}
+  {{- fail "statePersistence.persistentVolume.type must be nfs or hostPath" }}
+  {{- end }}
+{{- end }}

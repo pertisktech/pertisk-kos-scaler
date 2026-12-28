@@ -93,3 +93,20 @@ Get the secret name containing dashboard login credentials
 {{- include "pertisk-kos-scaler.fullname" . }}-auth
 {{- end }}
 {{- end }}
+
+{{/*
+Cluster-unique name of the static PersistentVolume
+*/}}
+{{- define "pertisk-kos-scaler.persistentVolumeName" -}}
+{{- $pv := .Values.statePersistence.persistentVolume | default dict }}
+{{- if $pv.name }}
+{{- $pv.name }}
+{{- else }}
+{{- $name := printf "%s-%s-state" .Release.Namespace (include "pertisk-kos-scaler.fullname" .) }}
+{{- if gt (len $name) 63 }}
+{{- printf "%s-%s" ($name | trunc 54 | trimSuffix "-") (sha256sum $name | trunc 8) }}
+{{- else }}
+{{- $name }}
+{{- end }}
+{{- end }}
+{{- end }}

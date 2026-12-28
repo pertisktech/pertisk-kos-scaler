@@ -178,6 +178,35 @@ chowns the state volume so cooldown and drain history survive restarts.
 RBAC grants node cordon/uncordon, pod list, and `pods/eviction` create so drains
 respect PodDisruptionBudgets.
 
+## Persistent storage
+
+By default, the chart creates a PVC and the `nfs-client` StorageClass provisions
+its volume. To have Helm create both a static PV and its PVC, enable
+`statePersistence.persistentVolume`:
+
+```yaml
+statePersistence:
+  enabled: true
+  storageClassName: nfs-client
+  size: 1Gi
+  persistentVolume:
+    enabled: true
+    type: nfs
+    reclaimPolicy: Retain
+    nfs:
+      server: 10.1.1.148
+      path: /home/storages/nfs/pertisk-kos-scaler
+```
+
+Create the dedicated NFS directory before installing, then pass this file with
+`-f`. The PV and PVC use the same storage class, which allows an existing unbound
+PVC to bind to the new PV. If an existing PVC is already bound to another volume,
+keep that volume or migrate the data before switching.
+
+For a node-local volume, set `type: hostPath` and configure
+`hostPath.path` and `hostPath.node`. The chart schedules the scaler on that node.
+Use `statePersistence.existingClaim` to mount a PVC that you manage yourself.
+
 ## Configuration
 
 See [`config.example.yaml`](./config.example.yaml). Hardware fields under
