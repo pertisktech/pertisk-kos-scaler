@@ -139,6 +139,12 @@ statePersistence:
   enabled: true
   existingClaim: ""
   storageClassName: "nfs-client"
+  # Complete PV/PVC binding when the cluster controller does not do so.
+  # Requires rbac.create and a chart-managed PVC.
+  autoBind: true
+  # Optional override for the external provisioner requested by the PVC.
+  # Detected from the StorageClass during Helm install and upgrade.
+  provisioner: ""
   accessModes:
     - ReadWriteOnce
   size: 1Gi

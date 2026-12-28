@@ -181,7 +181,19 @@ respect PodDisruptionBudgets.
 ## Persistent storage
 
 By default, the chart creates a PVC and the `nfs-client` StorageClass provisions
-its volume. To have Helm create both a static PV and its PVC, enable
+its volume. The chart adds the StorageClass provisioner annotations directly to
+the PVC so provisioning also works on Pertisk KOS clusters whose controller does
+not add those annotations. Set `statePersistence.provisioner` to override the
+detected provisioner. The NFS provisioner must use the directory actually
+exported by the NFS server.
+
+With `statePersistence.autoBind: true`, the scaler completes binding if the
+cluster controller leaves the PV and PVC unbound. If the pod started before the
+volume was mounted, the scaler saves any local state, recreates its pod, and
+restores that state on the persistent volume. This requires `rbac.create: true`.
+Set `statePersistence.autoBind: false` to leave binding entirely to the cluster.
+
+To have Helm create both a static PV and its PVC, enable
 `statePersistence.persistentVolume`:
 
 ```yaml

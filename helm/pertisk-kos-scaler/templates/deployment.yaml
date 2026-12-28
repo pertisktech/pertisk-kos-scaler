@@ -21,6 +21,9 @@ spec:
         {{- if and .Values.statePersistence.enabled $staticPV.enabled }}
         checksum/persistent-volume: {{ toYaml $staticPV | sha256sum }}
         {{- end }}
+        {{- if .Values.statePersistence.enabled }}
+        pertisk.io/storage-provisioning: "v1"
+        {{- end }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -105,6 +108,18 @@ spec:
                   optional: true
             - name: PERTISK_KOS_SCALER_STATE_DIR
               value: {{ .Values.stateDir | quote }}
+            {{- if eq (include "pertisk-kos-scaler.autoBindStorage" .) "true" }}
+            - name: PERTISK_KOS_SCALER_STATE_PVC
+              value: {{ printf "%s-state" (include "pertisk-kos-scaler.fullname" .) | quote }}
+            - name: PERTISK_KOS_SCALER_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: PERTISK_KOS_SCALER_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            {{- end }}
             {{- $auth := .Values.auth | default dict }}
             {{- if $auth.enabled }}
             - name: PERTISK_KOS_SCALER_AUTH_USERNAME
@@ -127,6 +142,14 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
+          {{- if eq (include "pertisk-kos-scaler.autoBindStorage" .) "true" }}
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz

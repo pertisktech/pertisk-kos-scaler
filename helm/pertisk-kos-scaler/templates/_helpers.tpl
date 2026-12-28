@@ -110,3 +110,15 @@ Cluster-unique name of the static PersistentVolume
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{/*
+Whether the scaler should complete binding of its chart-managed state volume
+*/}}
+{{- define "pertisk-kos-scaler.autoBindStorage" -}}
+{{- $p := .Values.statePersistence }}
+{{- $auto := true }}
+{{- if hasKey $p "autoBind" }}
+{{- $auto = $p.autoBind }}
+{{- end }}
+{{- if and $p.enabled (not $p.existingClaim) .Values.rbac.create $auto }}true{{ else }}false{{ end }}
+{{- end }}

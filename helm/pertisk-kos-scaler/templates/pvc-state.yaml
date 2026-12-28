@@ -1,22 +1,63 @@
 {{- if and .Values.statePersistence.enabled (not .Values.statePersistence.existingClaim) }}
+{{- $p := .Values.statePersistence }}
+{{- $pv := $p.persistentVolume | default dict }}
+{{- $claim := printf "%s-state" (include "pertisk-kos-scaler.fullname" .) }}
+{{- $provisioner := "" }}
+{{- $className := $p.storageClassName | default "" }}
+{{- if not $pv.enabled }}
+  {{- $sc := dict }}
+  {{- if $className }}
+    {{- $sc = lookup "storage.k8s.io/v1" "StorageClass" "" $className }}
+  {{- else }}
+    {{- $classes := lookup "storage.k8s.io/v1" "StorageClass" "" "" }}
+    {{- range ($classes.items | default list) }}
+      {{- $annotations := .metadata.annotations | default dict }}
+      {{- if or (eq (toString (get $annotations "storageclass.kubernetes.io/is-default-class" | default "")) "true") (eq (toString (get $annotations "storageclass.beta.kubernetes.io/is-default-class" | default "")) "true") }}
+        {{- $sc = . }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+  {{- if $p.provisioner }}
+    {{- $provisioner = $p.provisioner }}
+  {{- else if and $sc $sc.provisioner }}
+    {{- $provisioner = $sc.provisioner }}
+  {{- else if eq $className "nfs-client" }}
+    {{- $provisioner = "cluster.local/nfs-subdir-external-provisioner" }}
+  {{- end }}
+  {{- if or (eq $provisioner "kubernetes.io/no-provisioner") (hasPrefix "kubernetes.io/" $provisioner) }}
+    {{- $provisioner = "" }}
+  {{- end }}
+  {{- if and $sc (eq ($sc.volumeBindingMode | default "Immediate") "WaitForFirstConsumer") }}
+    {{- $provisioner = "" }}
+  {{- end }}
+  {{- $existing := lookup "v1" "PersistentVolumeClaim" .Release.Namespace $claim }}
+  {{- if and $existing $existing.spec $existing.spec.volumeName }}
+    {{- $annotations := $existing.metadata.annotations | default dict }}
+    {{- $provisioner = get $annotations "volume.kubernetes.io/storage-provisioner" | default (get $annotations "volume.beta.kubernetes.io/storage-provisioner") | default "" }}
+  {{- end }}
+{{- end }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: {{ include "pertisk-kos-scaler.fullname" . }}-state
+  name: {{ $claim }}
   labels:
     {{- include "pertisk-kos-scaler.labels" . | nindent 4 }}
+  {{- if $provisioner }}
+  annotations:
+    volume.beta.kubernetes.io/storage-provisioner: {{ $provisioner | quote }}
+    volume.kubernetes.io/storage-provisioner: {{ $provisioner | quote }}
+  {{- end }}
 spec:
   accessModes:
-    {{- toYaml .Values.statePersistence.accessModes | nindent 4 }}
+    {{- toYaml $p.accessModes | nindent 4 }}
   resources:
     requests:
-      storage: {{ .Values.statePersistence.size }}
-  {{- $pv := .Values.statePersistence.persistentVolume | default dict }}
+      storage: {{ $p.size }}
   {{- if $pv.enabled }}
-  storageClassName: {{ .Values.statePersistence.storageClassName | default "" | quote }}
+  storageClassName: {{ $p.storageClassName | default "" | quote }}
   volumeName: {{ include "pertisk-kos-scaler.persistentVolumeName" . | quote }}
   {{- else }}
-  {{- with .Values.statePersistence.storageClassName }}
+  {{- with $p.storageClassName }}
   storageClassName: {{ . | quote }}
   {{- end }}
   {{- end }}

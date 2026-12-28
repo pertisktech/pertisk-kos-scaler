@@ -34,3 +34,70 @@ subjects:
     name: {{ include "pertisk-kos-scaler.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
 {{- end }}
+{{- if eq (include "pertisk-kos-scaler.autoBindStorage" .) "true" }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "pertisk-kos-scaler.fullname" . }}-storage
+  labels:
+    {{- include "pertisk-kos-scaler.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["get", "list", "patch"]
+  - apiGroups: [""]
+    resources: ["persistentvolumes/status"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "pertisk-kos-scaler.fullname" . }}-storage
+  labels:
+    {{- include "pertisk-kos-scaler.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "pertisk-kos-scaler.fullname" . }}-storage
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "pertisk-kos-scaler.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "pertisk-kos-scaler.fullname" . }}-storage
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "pertisk-kos-scaler.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    resourceNames: [{{ printf "%s-state" (include "pertisk-kos-scaler.fullname" .) | quote }}]
+    verbs: ["get", "patch"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims/status"]
+    resourceNames: [{{ printf "%s-state" (include "pertisk-kos-scaler.fullname" .) | quote }}]
+    verbs: ["get", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "pertisk-kos-scaler.fullname" . }}-storage
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "pertisk-kos-scaler.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "pertisk-kos-scaler.fullname" . }}-storage
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "pertisk-kos-scaler.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

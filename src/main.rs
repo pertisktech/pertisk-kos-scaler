@@ -4,6 +4,7 @@ mod config;
 mod controller;
 mod mgmt;
 mod state;
+mod storage;
 
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -61,13 +62,16 @@ async fn main() -> Result<()> {
                 .filter(|value| !value.is_empty())
         })
         .unwrap_or_else(|| config.state_dir.clone());
-    config.state_dir = resolve_state_dir(&state_dir)?;
     let listen_addr: SocketAddr = config
         .listen_addr
         .parse()
         .context("parsing listen address")?;
 
     let kube = create_kube_client(&args).await?;
+    if storage::ensure_bound(&kube, &state_dir).await? {
+        return Ok(());
+    }
+    config.state_dir = resolve_state_dir(&state_dir)?;
     let mgmt = MgmtClient::new(&config.mgmt_endpoint, &config.cluster_id)?;
     mgmt.authenticate().await?;
     let ready = Arc::new(AtomicBool::new(false));
