@@ -686,37 +686,15 @@ impl Autoscaler {
             .map(String::as_str)
             .collect();
         for pod in pods.list(&ListParams::default()).await?.items {
-            if pod
-                .namespace()
-                .as_deref()
-                .is_some_and(|namespace| ignored.contains(namespace))
-            {
-                continue;
-            }
-            if is_unschedulable_pending(&pod) {
-                pending.push(PendingPodSnapshot {
-                    namespace: pod.namespace().unwrap_or_else(|| "default".into()),
-                    name: pod.name_any(),
-                    reason: "Unschedulable".into(),
-                });
-            }
-            let Some(node) = pod.spec.as_ref().and_then(|spec| spec.node_name.clone()) else {
-                continue;
-            };
-            if !capacity.contains_key(&node) {
-                continue;
-            }
-            *pod_count.entry(node.clone()).or_default() += 1;
-            if pod
-                .status
-                .as_ref()
-                .and_then(|status| status.phase.as_deref())
-                == Some("Running")
-            {
-                let request = pod.spec.as_ref().map(pod_requests).unwrap_or_default();
-                *cpu.entry(node.clone()).or_default() += request.0;
-                *memory.entry(node).or_default() += request.1;
-            }
+            accumulate_pod_load(
+                &pod,
+                &ignored,
+                &capacity,
+                &mut pod_count,
+                &mut cpu,
+                &mut memory,
+                &mut pending,
+            );
         }
         let mut total_cpu = 0i64;
         let mut total_cpu_cap = 0i64;
@@ -810,6 +788,45 @@ impl Autoscaler {
 
 fn cluster_utilization(load: &ClusterLoad) -> f64 {
     load.cpu_utilization.max(load.memory_utilization)
+}
+
+/// Node occupancy includes every assigned pod, including kube-system.
+/// `ignoredNamespaces` only hides pending-pod scale signals.
+fn accumulate_pod_load(
+    pod: &Pod,
+    ignored: &HashSet<&str>,
+    capacity: &HashMap<String, (i64, i64, bool)>,
+    pod_count: &mut HashMap<String, i32>,
+    cpu: &mut HashMap<String, i64>,
+    memory: &mut HashMap<String, i64>,
+    pending: &mut Vec<PendingPodSnapshot>,
+) {
+    let namespace = pod.namespace().unwrap_or_else(|| "default".into());
+    let ignored_namespace = ignored.contains(namespace.as_str());
+    if !ignored_namespace && is_unschedulable_pending(pod) {
+        pending.push(PendingPodSnapshot {
+            namespace: namespace.clone(),
+            name: pod.name_any(),
+            reason: "Unschedulable".into(),
+        });
+    }
+    let Some(node) = pod.spec.as_ref().and_then(|spec| spec.node_name.clone()) else {
+        return;
+    };
+    if !capacity.contains_key(&node) {
+        return;
+    }
+    *pod_count.entry(node.clone()).or_default() += 1;
+    if pod
+        .status
+        .as_ref()
+        .and_then(|status| status.phase.as_deref())
+        == Some("Running")
+    {
+        let request = pod.spec.as_ref().map(pod_requests).unwrap_or_default();
+        *cpu.entry(node.clone()).or_default() += request.0;
+        *memory.entry(node).or_default() += request.1;
+    }
 }
 
 /// Workers to add so cluster request utilization moves toward `target`.
@@ -969,5 +986,108 @@ mod tests {
     fn pending_pods_still_request_workers() {
         assert_eq!(scale_up_count(3, 10, 2, 1, 0.1, 0.5), 2);
         assert_eq!(scale_up_count(5, 5, 4, 1, 0.9, 0.5), 0);
+    }
+
+    fn sample_pod(namespace: &str, name: &str, node: Option<&str>, phase: &str) -> Pod {
+        use k8s_openapi::api::core::v1::{Container, PodSpec, PodStatus, ResourceRequirements};
+        use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
+        use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+        use std::collections::BTreeMap;
+
+        let mut requests = BTreeMap::new();
+        requests.insert("cpu".into(), Quantity("100m".into()));
+        requests.insert("memory".into(), Quantity("128Mi".into()));
+        Pod {
+            metadata: ObjectMeta {
+                namespace: Some(namespace.into()),
+                name: Some(name.into()),
+                ..Default::default()
+            },
+            spec: Some(PodSpec {
+                node_name: node.map(str::to_owned),
+                containers: vec![Container {
+                    name: "app".into(),
+                    resources: Some(ResourceRequirements {
+                        requests: Some(requests),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            status: Some(PodStatus {
+                phase: Some(phase.into()),
+                ..Default::default()
+            }),
+        }
+    }
+
+    #[test]
+    fn node_pod_counts_include_kube_system() {
+        let ignored = HashSet::from(["kube-system", "kube-public", "kube-node-lease"]);
+        let mut capacity = HashMap::new();
+        capacity.insert("wk-5".into(), (4000, 8 << 30, false));
+        let mut pod_count = HashMap::new();
+        let mut cpu = HashMap::new();
+        let mut memory = HashMap::new();
+        let mut pending = Vec::new();
+
+        for pod in [
+            sample_pod("kube-system", "pertisk-kcni-wk-5", Some("wk-5"), "Running"),
+            sample_pod(
+                "kube-system",
+                "pertisk-nfs-modules-wk-5",
+                Some("wk-5"),
+                "Running",
+            ),
+            sample_pod("default", "app", Some("wk-5"), "Running"),
+        ] {
+            accumulate_pod_load(
+                &pod,
+                &ignored,
+                &capacity,
+                &mut pod_count,
+                &mut cpu,
+                &mut memory,
+                &mut pending,
+            );
+        }
+
+        assert_eq!(pod_count.get("wk-5").copied(), Some(3));
+        assert_eq!(cpu.get("wk-5").copied(), Some(300));
+        assert_eq!(memory.get("wk-5").copied(), Some(3 * 128 * 1024 * 1024));
+        assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn ignored_namespaces_still_hide_pending_scale_signals() {
+        use k8s_openapi::api::core::v1::PodCondition;
+
+        let ignored = HashSet::from(["kube-system"]);
+        let capacity = HashMap::new();
+        let mut pod_count = HashMap::new();
+        let mut cpu = HashMap::new();
+        let mut memory = HashMap::new();
+        let mut pending = Vec::new();
+        let mut pod = sample_pod("kube-system", "coredns", None, "Pending");
+        pod.status.as_mut().unwrap().conditions = Some(vec![PodCondition {
+            type_: "PodScheduled".into(),
+            status: "False".into(),
+            reason: Some("Unschedulable".into()),
+            ..Default::default()
+        }]);
+
+        accumulate_pod_load(
+            &pod,
+            &ignored,
+            &capacity,
+            &mut pod_count,
+            &mut cpu,
+            &mut memory,
+            &mut pending,
+        );
+
+        assert!(pending.is_empty());
+        assert!(pod_count.is_empty());
     }
 }

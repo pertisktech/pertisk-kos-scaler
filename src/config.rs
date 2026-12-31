@@ -16,6 +16,8 @@ pub struct Config {
     /// How long to wait for PDB-aware drain before removing the worker anyway.
     #[serde(default = "default_drain_timeout", with = "humantime_serde")]
     pub drain_timeout: Duration,
+    /// Namespaces whose unschedulable pending pods do not trigger scale-up.
+    /// Node pod counts and requested CPU/memory still include these namespaces.
     #[serde(default = "default_ignored_namespaces")]
     pub ignored_namespaces: Vec<String>,
     #[serde(default)]
