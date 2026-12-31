@@ -112,6 +112,19 @@ Cluster-unique name of the static PersistentVolume
 {{- end }}
 
 {{/*
+Container image tag. Chart upgrades follow appVersion so a leftover
+values image.tag (for example 1.2.4) cannot pin the Deployment forever.
+Set image.pinTag=true to keep an explicit image.tag override.
+*/}}
+{{- define "pertisk-kos-scaler.imageTag" -}}
+{{- $tag := .Chart.AppVersion | default .Values.image.tag -}}
+{{- if .Values.image.pinTag -}}
+{{- $tag = required "image.tag is required when image.pinTag is true" .Values.image.tag -}}
+{{- end -}}
+{{- $tag -}}
+{{- end }}
+
+{{/*
 Whether the scaler should complete binding of its chart-managed state volume
 */}}
 {{- define "pertisk-kos-scaler.autoBindStorage" -}}

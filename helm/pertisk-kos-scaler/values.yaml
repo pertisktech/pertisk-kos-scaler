@@ -4,7 +4,9 @@ replicaCount: 1
 image:
   repository: registry.tools.thaidevops.co/pertisksoft/pertisk-kos-scaler
   pullPolicy: IfNotPresent
-  tag: "1.2.7"
+  # Leave empty to run the chart appVersion. Set pinTag=true to keep tag.
+  tag: ""
+  pinTag: false
 
 imagePullSecrets: []
 nameOverride: ""

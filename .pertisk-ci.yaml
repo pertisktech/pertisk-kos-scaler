@@ -13,6 +13,18 @@ jobs:
         run: cargo test --bin pertisk-kos-scaler
       - name: helm lint
         run: helm lint helm/pertisk-kos-scaler --set mgmt.username=ci --set mgmt.password=ci
+      - name: helm chart image matches version
+        run: |
+          VERSION=9.9.9
+          make package-helm VERSION="$VERSION"
+          chart="helm/dist/pertisk-kos-scaler-${VERSION}.tgz"
+          packaged_tag="$(tar -xOf "$chart" pertisk-kos-scaler/values.yaml | awk '/^  tag:/{print $2; exit}' | tr -d '"')"
+          test "$packaged_tag" = "$VERSION"
+          helm template pertisk-kos-scaler "$chart" \
+            --set mgmt.clusterId=ci \
+            --set mgmt.username=ci \
+            --set mgmt.password=ci \
+            --set image.tag=1.2.4 | grep -F "pertisk-kos-scaler:${VERSION}"
 
   build-docker:
     runs-on: docker

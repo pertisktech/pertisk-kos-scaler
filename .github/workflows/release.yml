@@ -28,6 +28,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --bin pertisk-kos-scaler
       - run: helm lint helm/pertisk-kos-scaler --set mgmt.username=ci --set mgmt.password=ci
+      - name: Helm chart image matches tag
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF#refs/tags/}"
+          VERSION="${VERSION#v}"
+          make package-helm VERSION="$VERSION"
+          chart="helm/dist/pertisk-kos-scaler-${VERSION}.tgz"
+          packaged_tag="$(tar -xOf "$chart" pertisk-kos-scaler/values.yaml | awk '/^  tag:/{print $2; exit}' | tr -d '"')"
+          test "$packaged_tag" = "$VERSION"
+          helm template pertisk-kos-scaler "$chart" \
+            --set mgmt.clusterId=ci \
+            --set mgmt.username=ci \
+            --set mgmt.password=ci \
+            --set image.tag=1.2.4 | grep -F "pertisk-kos-scaler:${VERSION}"
 
   docker:
     name: Docker multi-arch image

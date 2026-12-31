@@ -76,6 +76,7 @@ deploy-helm: ## Helm upgrade using the current VERSION tag
 		-n $(HELM_NAMESPACE) --create-namespace \
 		$(if $(HELM_VALUES),-f $(HELM_VALUES),) \
 		--set image.repository=$(IMAGE) \
+		--set image.pinTag=true \
 		--set image.tag=$(TAG)
 
 deploy: docker-push deploy-helm ## Push multi-arch image and helm upgrade

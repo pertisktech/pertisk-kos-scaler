@@ -1,4 +1,5 @@
 Pertisk KOS Scaler {{ .Chart.AppVersion }} is installed.
+Image: {{ .Values.image.repository }}:{{ include "pertisk-kos-scaler.imageTag" . }}
 
 Dashboard:
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "pertisk-kos-scaler.fullname" . }} 8080:{{ .Values.service.port }}
