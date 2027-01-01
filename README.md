@@ -62,7 +62,8 @@ cargo run -- --config ./config.yaml --kubeconfig /path/to/kubeconfig
 
 The dashboard and probes listen on `[::]:8080` by default (IPv4 and IPv6).
 When `PERTISK_KOS_SCALER_AUTH_USERNAME` and `PERTISK_KOS_SCALER_AUTH_PASSWORD`
-are set, `/` and `/api/status` require a session cookie from `POST /api/login`.
+are set, `/` and `/api/status` require a session cookie from `POST /login` or
+`POST /api/login`.
 Leave those variables unset for unauthenticated local runs.
 
 In cluster, those values come from Secret `<release>-auth`. If `auth.password`
@@ -70,8 +71,20 @@ was empty at install, the chart copied `mgmt.username` and `mgmt.password`.
 The README examples that use `admin`/`admin` are placeholders; use the Secret
 values for the live dashboard.
 
+Read the live dashboard username and password:
+
+```bash
+kubectl --kubeconfig /Users/nat/.kube/lab-ha-13900hx.yaml -n pertisk-kos-scaler \
+  get secret pertisk-kos-scaler-auth \
+  -o jsonpath='{.data.username}{"\n"}{.data.password}{"\n"}' | while read v; do echo "$v" | base64 -d; echo; done
+```
+
+For another cluster or release, point `--kubeconfig` at that kubeconfig and
+replace the namespace and Secret name (`<release>-auth`).
+
 - `GET /login` dashboard sign-in page
-- `POST /api/login` username/password form
+- `POST /login` and `POST /api/login` username/password form
+- `GET /api/login` redirects to `/login`
 - `GET /` operational dashboard
 - `GET /api/status` JSON snapshot
 - `POST /logout` clear the session
@@ -174,6 +187,14 @@ If `auth.username` / `auth.password` are empty, the chart reuses
 `mgmt.username` / `mgmt.password`. Use `auth.existingSecret` or
 `configSecret.existingSecret` to supply those Secrets yourself. Set
 `auth.enabled=false` only when the dashboard is not reachable.
+
+After install, read the dashboard credentials from Secret `<release>-auth`:
+
+```bash
+kubectl --kubeconfig /Users/nat/.kube/lab-ha-13900hx.yaml -n pertisk-kos-scaler \
+  get secret pertisk-kos-scaler-auth \
+  -o jsonpath='{.data.username}{"\n"}{.data.password}{"\n"}' | while read v; do echo "$v" | base64 -d; echo; done
+```
 
 Keep `workerPool.minSize` at the idle floor you want. Raising `minSize` makes the
 scaler add workers until that count is reached; lowering it lets scale-down resume.
