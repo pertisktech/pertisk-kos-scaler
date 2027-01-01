@@ -60,14 +60,20 @@ impl AuthConfig {
         digest_eq(&self.username, username) && digest_eq(&self.password, password)
     }
 
-    pub fn issue_cookie(&self) -> String {
+    pub fn issue_cookie(&self, secure: bool) -> String {
         let expires = now_secs() + SESSION_TTL_SECS;
         let token = self.sign(expires);
-        format!("{COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL_SECS}")
+        format!(
+            "{COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL_SECS}{}",
+            secure_attr(secure)
+        )
     }
 
-    pub fn clear_cookie() -> String {
-        format!("{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+    pub fn clear_cookie(secure: bool) -> String {
+        format!(
+            "{COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{}",
+            secure_attr(secure)
+        )
     }
 
     pub fn cookie_valid(&self, cookie_header: Option<&str>) -> bool {
@@ -99,6 +105,17 @@ impl AuthConfig {
         let expected = self.sign(expires);
         digest_eq(&expected, token) && digest_eq(mac, expected.split_once('.').unwrap().1)
     }
+}
+
+fn secure_attr(secure: bool) -> &'static str {
+    if secure { "; Secure" } else { "" }
+}
+
+pub fn request_is_https(forwarded_proto: Option<&str>) -> bool {
+    forwarded_proto
+        .and_then(|value| value.split(',').next())
+        .map(str::trim)
+        .is_some_and(|value| value.eq_ignore_ascii_case("https"))
 }
 
 fn env_nonempty(key: &str) -> Option<String> {
@@ -160,10 +177,20 @@ mod tests {
     #[test]
     fn issued_cookie_round_trips() {
         let auth = AuthConfig::for_test("admin", "secret", "signing");
-        let cookie = auth.issue_cookie();
+        let cookie = auth.issue_cookie(false);
         let header = cookie.split(';').next().unwrap();
         assert!(auth.cookie_valid(Some(header)));
+        assert!(!cookie.contains("Secure"));
+        assert!(auth.issue_cookie(true).contains("; Secure"));
         assert!(!auth.cookie_valid(Some("pertisk_kos_scaler_session=1.deadbeef")));
         assert!(!auth.cookie_valid(None));
+    }
+
+    #[test]
+    fn detects_https_from_forwarded_proto() {
+        assert!(request_is_https(Some("https")));
+        assert!(request_is_https(Some("https,http")));
+        assert!(!request_is_https(Some("http")));
+        assert!(!request_is_https(None));
     }
 }

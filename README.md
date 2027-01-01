@@ -65,6 +65,11 @@ When `PERTISK_KOS_SCALER_AUTH_USERNAME` and `PERTISK_KOS_SCALER_AUTH_PASSWORD`
 are set, `/` and `/api/status` require a session cookie from `POST /api/login`.
 Leave those variables unset for unauthenticated local runs.
 
+In cluster, those values come from Secret `<release>-auth`. If `auth.password`
+was empty at install, the chart copied `mgmt.username` and `mgmt.password`.
+The README examples that use `admin`/`admin` are placeholders; use the Secret
+values for the live dashboard.
+
 - `GET /login` dashboard sign-in page
 - `POST /api/login` username/password form
 - `GET /` operational dashboard

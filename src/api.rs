@@ -2,8 +2,8 @@ use crate::{auth::AuthConfig, controller::Autoscaler};
 use anyhow::{Context, Result};
 use axum::{
     Form, Json, Router,
-    extract::{Request, State},
-    http::{StatusCode, header},
+    extract::{Query, Request, State},
+    http::{HeaderMap, StatusCode, header},
     middleware::{self, Next},
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
@@ -25,6 +25,11 @@ pub struct HttpState {
 pub struct LoginForm {
     username: String,
     password: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LoginQuery {
+    error: Option<String>,
 }
 
 pub fn ready_response(ready: bool) -> (StatusCode, &'static str) {
@@ -71,14 +76,60 @@ async fn favicon() -> impl IntoResponse {
     )
 }
 
-pub async fn login_page(State(state): State<HttpState>) -> Response {
+fn login_html(error: bool) -> Html<String> {
+    Html(LOGIN_HTML.replace(
+        "<!--ERROR-->",
+        if error {
+            "<p class=\"error\">Invalid username or password.</p>"
+        } else {
+            ""
+        },
+    ))
+}
+
+fn request_https(headers: &HeaderMap) -> bool {
+    crate::auth::request_is_https(
+        headers
+            .get("x-forwarded-proto")
+            .and_then(|value| value.to_str().ok()),
+    )
+}
+
+fn cookie_header(headers: &HeaderMap) -> Option<String> {
+    let mut parts = Vec::new();
+    for value in headers.get_all(header::COOKIE) {
+        if let Ok(value) = value.to_str()
+            && !value.is_empty()
+        {
+            parts.push(value);
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("; "))
+    }
+}
+
+pub async fn login_page(
+    State(state): State<HttpState>,
+    Query(query): Query<LoginQuery>,
+) -> Response {
     if !state.auth.enabled {
         return Redirect::to("/").into_response();
     }
-    Html(LOGIN_HTML).into_response()
+    login_html(query.error.as_deref() == Some("1")).into_response()
 }
 
-pub async fn login(State(state): State<HttpState>, Form(form): Form<LoginForm>) -> Response {
+pub async fn login_get() -> Redirect {
+    Redirect::to("/login")
+}
+
+pub async fn login(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    Form(form): Form<LoginForm>,
+) -> Response {
     if !state.auth.enabled {
         return Redirect::to("/").into_response();
     }
@@ -87,24 +138,17 @@ pub async fn login(State(state): State<HttpState>, Form(form): Form<LoginForm>) 
         .credentials_match(form.username.trim(), &form.password)
     {
         let mut response = Redirect::to("/").into_response();
-        if let Ok(value) = state.auth.issue_cookie().parse() {
+        if let Ok(value) = state.auth.issue_cookie(request_https(&headers)).parse() {
             response.headers_mut().insert(header::SET_COOKIE, value);
         }
         return response;
     }
-    (
-        StatusCode::UNAUTHORIZED,
-        Html(LOGIN_HTML.replace(
-            "<!--ERROR-->",
-            "<p class=\"error\">Invalid username or password.</p>",
-        )),
-    )
-        .into_response()
+    Redirect::to("/login?error=1").into_response()
 }
 
-pub async fn logout() -> Response {
+pub async fn logout(headers: HeaderMap) -> Response {
     let mut response = Redirect::to("/login").into_response();
-    if let Ok(value) = AuthConfig::clear_cookie().parse() {
+    if let Ok(value) = AuthConfig::clear_cookie(request_https(&headers)).parse() {
         response.headers_mut().insert(header::SET_COOKIE, value);
     }
     response
@@ -127,11 +171,8 @@ async fn require_login(State(state): State<HttpState>, request: Request, next: N
     ) {
         return next.run(request).await;
     }
-    let cookie = request
-        .headers()
-        .get(header::COOKIE)
-        .and_then(|value| value.to_str().ok());
-    if state.auth.cookie_valid(cookie) {
+    let cookie = cookie_header(request.headers());
+    if state.auth.cookie_valid(cookie.as_deref()) {
         return next.run(request).await;
     }
     if path.starts_with("/api/") {
@@ -143,8 +184,8 @@ async fn require_login(State(state): State<HttpState>, request: Request, next: N
 pub fn router(autoscaler: Arc<Autoscaler>, auth: AuthConfig) -> Router {
     Router::new()
         .route("/", get(index))
-        .route("/login", get(login_page))
-        .route("/api/login", post(login))
+        .route("/login", get(login_page).post(login))
+        .route("/api/login", get(login_get).post(login))
         .route("/logout", post(logout).get(logout))
         .route("/favicon.svg", get(favicon))
         .route("/favicon.ico", get(favicon))
@@ -375,7 +416,7 @@ const LOGIN_HTML: &str = r#"<!doctype html>
 <body>
   <form method="post" action="/api/login">
     <h1>Pertisk KOS Scaler</h1>
-    <p>Sign in with the dashboard username and password.</p>
+    <p>Sign in with the dashboard username and password from the scaler auth Secret.</p>
     <!--ERROR-->
     <label for="username">Username</label>
     <input id="username" name="username" autocomplete="username" required>
@@ -411,6 +452,42 @@ mod tests {
         assert!(LOGIN_HTML.contains("name=\"username\""));
         assert!(LOGIN_HTML.contains("name=\"password\""));
         assert!(DASHBOARD_HTML.contains("action=\"/logout\""));
+        assert!(login_html(true).0.contains("Invalid username or password."));
+        assert!(
+            !login_html(false)
+                .0
+                .contains("Invalid username or password.")
+        );
+    }
+
+    #[test]
+    fn joins_split_cookie_headers() {
+        let mut headers = HeaderMap::new();
+        headers.append(header::COOKIE, "other=1".parse().unwrap());
+        headers.append(
+            header::COOKIE,
+            "pertisk_kos_scaler_session=abc".parse().unwrap(),
+        );
+        assert_eq!(
+            cookie_header(&headers).as_deref(),
+            Some("other=1; pertisk_kos_scaler_session=abc")
+        );
+    }
+
+    #[tokio::test]
+    async fn api_login_get_redirects_to_login_page() {
+        let app = Router::new().route("/api/login", get(login_get));
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/login")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(response.headers()[header::LOCATION], "/login");
     }
 
     #[tokio::test]
